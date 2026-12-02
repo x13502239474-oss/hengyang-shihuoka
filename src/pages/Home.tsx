@@ -47,6 +47,19 @@ export const HomePage: React.FC<HomePageProps> = ({
             'radial-gradient(circle at 50% 0%, rgba(185, 36, 28, 0.28) 0%, rgba(28, 19, 12, 0.92) 72%)',
         }}
       >
+        <img
+          src="./icons/icon-192.png"
+          alt="衡阳十胡卡 Logo"
+          width={68}
+          height={68}
+          style={{
+            borderRadius: 16,
+            marginBottom: 10,
+            boxShadow: '0 6px 18px rgba(0,0,0,0.55)',
+            border: '1px solid rgba(212,170,90,0.45)',
+          }}
+        />
+        <br />
         <div
           style={{
             display: 'inline-block',
