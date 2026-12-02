@@ -33,7 +33,9 @@ export function selectBestDiscardCard(
 
   // 当对手高度威胁且自己还差得远时，大幅拉高安全权重（防守保分）
   const dynamicSafetyWeight =
-    profile.safetyWeight * (1 + oppModel.maxOpponentThreat * 0.9);
+    profile.safetyWeight *
+    diffCfg.defenseMultiplier *
+    (1 + oppModel.maxOpponentThreat * 0.9);
 
   let bestCard = discardables[0];
   let bestScore = -Infinity;
@@ -50,11 +52,11 @@ export function selectBestDiscardCard(
       view.deckRemaining
     );
 
-    // 听牌精确扫描（普通模式在接近听牌时也开启，困难模式全程在 >=5 组时开启）
+    // 听牌精确扫描（按五档难度配置启用阈值）
     let tenpaiBonus = 0;
     const shouldScanTenpai =
-      (diffCfg.enableTenpaiLookahead && evalRes.estimatedMelds >= 4) ||
-      (diffCfg.difficulty === 'normal' && evalRes.estimatedMelds >= 5);
+      diffCfg.enableTenpaiLookahead &&
+      evalRes.estimatedMelds >= diffCfg.tenpaiScanMinMelds;
 
     if (shouldScanTenpai) {
       const scan = scanAllTenpaiOuts(

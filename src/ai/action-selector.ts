@@ -53,8 +53,8 @@ function evaluatePostMeldBestDiscard(
 
     let tenpaiBonus = 0;
     if (
-      (diffCfg.enableTenpaiLookahead && evalRes.estimatedMelds >= 5) ||
-      (diffCfg.difficulty === 'normal' && evalRes.estimatedMelds >= 6)
+      diffCfg.enableMeldTenpaiLookahead &&
+      evalRes.estimatedMelds >= diffCfg.tenpaiScanMinMelds
     ) {
       const scan = scanAllTenpaiOuts(
         { hand: afterDiscard, melds: nextMelds },
@@ -66,7 +66,8 @@ function evaluatePostMeldBestDiscard(
       }
     }
 
-    const danger = oppModel.discardDanger[d.face] * profile.safetyWeight;
+    const danger =
+      oppModel.discardDanger[d.face] * profile.safetyWeight * diffCfg.defenseMultiplier;
     const score = evalRes.totalScore + tenpaiBonus - danger;
     if (score > bestPostScore) {
       bestPostScore = score;

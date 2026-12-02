@@ -69,7 +69,7 @@ export interface Meld {
 }
 
 export type AIStyle = 'steady' | 'aggressive';
-export type AIDifficulty = 'easy' | 'normal' | 'hard';
+export type AIDifficulty = 'novice' | 'easy' | 'normal' | 'hard' | 'master';
 
 export interface PlayerState {
   readonly id: PlayerIndex;

@@ -109,6 +109,7 @@ export const App: React.FC = () => {
         <RulesPage
           config={settings.ruleConfig}
           onBack={() => setRoute(previousRoute === 'game' ? 'game' : 'home')}
+          onBackHome={() => setRoute('home')}
           onOpenSettings={() => navigateTo('settings')}
         />
       )}

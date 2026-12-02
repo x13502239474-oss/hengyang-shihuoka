@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { CardView } from '../components/Card';
 import { MeldArea } from '../components/MeldArea';
+import { WaistBackButton } from '../components/WaistBackButton';
 import { ReplayEngine } from '../engine';
 import type { PlayerStatistics, StoredGameRecord } from '../storage';
 
@@ -38,6 +39,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
 
   return (
     <div className="page-container">
+      <WaistBackButton onBackHome={onBack} />
       <header className="page-header">
         <button type="button" className="pill-btn" onClick={onBack}>
           返回

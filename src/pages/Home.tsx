@@ -16,9 +16,11 @@ export interface HomePageProps {
 }
 
 const DIFF_LABEL: Record<AIDifficulty, string> = {
-  easy: '简单',
-  normal: '普通',
-  hard: '困难',
+  novice: '新手',
+  easy: '入门',
+  normal: '进阶',
+  hard: '高手',
+  master: '大师',
 };
 
 export const HomePage: React.FC<HomePageProps> = ({

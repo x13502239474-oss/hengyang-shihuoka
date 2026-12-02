@@ -1,4 +1,6 @@
 import React from 'react';
+import { AI_DIFFICULTY_CONFIGS, AI_DIFFICULTY_ORDER } from '../ai';
+import { WaistBackButton } from '../components/WaistBackButton';
 import {
   DEFAULT_HENGYANG_CONFIG,
   cloneRuleConfig,
@@ -53,6 +55,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   return (
     <div className="page-container">
+      <WaistBackButton onBackHome={onBack} />
       <header className="page-header">
         <button type="button" className="pill-btn" onClick={onBack}>
           返回
@@ -65,10 +68,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
       {/* 对局体验设置 */}
       <div className="panel-card">
-        <strong style={{ color: 'var(--gold-soft)', fontSize: 14 }}>基础体验与 AI 难度</strong>
+        <strong style={{ color: 'var(--gold-soft)', fontSize: 14 }}>基础体验与 AI 五档难度</strong>
 
         <div className="setting-row">
-          <span>AI 难度</span>
+          <div>
+            <div>AI 难度</div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+              {AI_DIFFICULTY_CONFIGS[settings.difficulty]?.description}
+            </div>
+          </div>
           <select
             className="setting-select"
             value={settings.difficulty}
@@ -79,9 +87,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               })
             }
           >
-            <option value="easy">简单（轻度失误）</option>
-            <option value="normal">普通（启发式策略）</option>
-            <option value="hard">困难（含听牌前瞻）</option>
+            {AI_DIFFICULTY_ORDER.map((diff) => (
+              <option key={diff} value={diff}>
+                {AI_DIFFICULTY_CONFIGS[diff].label}
+              </option>
+            ))}
           </select>
         </div>
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import { CardView } from '../components/Card';
+import { WaistBackButton } from '../components/WaistBackButton';
 import {
   PENDING_LOCAL_CONFIRMATIONS,
   createCard,
@@ -10,6 +11,7 @@ import {
 export interface RulesPageProps {
   config: HengyangRuleConfig;
   onBack: () => void;
+  onBackHome: () => void;
   onOpenSettings: () => void;
 }
 
@@ -67,10 +69,12 @@ const RULE_SECTIONS: {
 export const RulesPage: React.FC<RulesPageProps> = ({
   config,
   onBack,
+  onBackHome,
   onOpenSettings,
 }) => {
   return (
     <div className="page-container">
+      <WaistBackButton onBackHome={onBackHome} />
       <header className="page-header">
         <button type="button" className="pill-btn" onClick={onBack}>
           返回

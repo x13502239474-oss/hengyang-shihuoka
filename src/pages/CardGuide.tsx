@@ -1,5 +1,6 @@
 import React from 'react';
 import { CardView } from '../components/Card';
+import { WaistBackButton } from '../components/WaistBackButton';
 import { BIG_FACES, SMALL_FACES, createCard, type FaceCode } from '../rules/hengyang';
 
 export interface CardGuidePageProps {
@@ -84,6 +85,7 @@ const PATTERN_EXAMPLES: {
 export const CardGuidePage: React.FC<CardGuidePageProps> = ({ onBack }) => {
   return (
     <div className="page-container">
+      <WaistBackButton onBackHome={onBack} />
       <header className="page-header">
         <button type="button" className="pill-btn" onClick={onBack}>
           返回
