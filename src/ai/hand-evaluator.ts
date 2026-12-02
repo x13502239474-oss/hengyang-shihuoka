@@ -372,7 +372,7 @@ export function scanAllTenpaiOuts(
 
 /** 向后兼容旧导出名 */
 export function countTenpaiOuts(
-  player: Pick<PlayerState, 'hand' | 'melds'>,
+  player: { readonly hand: readonly Card[]; readonly melds: readonly Meld[] },
   config: HengyangRuleConfig,
   oppModel: OpponentModelSnapshot
 ): number {
