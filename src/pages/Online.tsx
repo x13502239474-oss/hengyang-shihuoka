@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AI_DIFFICULTY_CONFIGS, AI_DIFFICULTY_ORDER } from '../ai';
 import { GameTable } from '../components/GameTable';
 import { WaistBackButton } from '../components/WaistBackButton';
 import {
@@ -8,7 +9,7 @@ import {
   saveNickname,
 } from '../online/client';
 import type { RoomMode, RoomSnapshot } from '../online/types';
-import type { PlayerAction } from '../rules/hengyang';
+import type { AIDifficulty, PlayerAction } from '../rules/hengyang';
 import type { AppSettings } from '../storage';
 import { playSound } from '../utils/sound';
 
@@ -31,6 +32,7 @@ export const OnlinePage: React.FC<OnlinePageProps> = ({
     () => getSavedNickname() || `衡阳牌友${Math.floor(10 + Math.random() * 89)}`
   );
   const [createMode, setCreateMode] = useState<RoomMode>('2p_plus_ai');
+  const [roomDifficulty, setRoomDifficulty] = useState<AIDifficulty>(settings.difficulty);
   const [joinCodeInput, setJoinCodeInput] = useState<string>(
     initialRoomCode.toUpperCase()
   );
@@ -67,7 +69,7 @@ export const OnlinePage: React.FC<OnlinePageProps> = ({
       {
         name: cleanName,
         mode,
-        difficulty: settings.difficulty,
+        difficulty: roomDifficulty,
         ruleConfig: settings.ruleConfig,
       },
       {
@@ -171,7 +173,8 @@ export const OnlinePage: React.FC<OnlinePageProps> = ({
 
         <div className="panel-card" style={{ textAlign: 'center' }}>
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            房间号（{snapshot.mode === '2p_plus_ai' ? '2人好友 + 1 AI 补位' : '3人好友房'}）
+            房间号（{snapshot.mode === '2p_plus_ai' ? '2人好友 + 1 AI 补位' : '3人好友房'}
+            {' · '}补位AI：{AI_DIFFICULTY_CONFIGS[snapshot.difficulty]?.label ?? '高手'}）
           </div>
           <div
             style={{
@@ -305,6 +308,25 @@ export const OnlinePage: React.FC<OnlinePageProps> = ({
           >
             <option value="2p_plus_ai">2 人好友 + 1 AI 补位（推荐）</option>
             <option value="3p_human">3 人纯真人好友局</option>
+          </select>
+        </div>
+        <div className="setting-row" style={{ padding: '4px 0' }}>
+          <div>
+            <div>补位 AI 难度</div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+              {AI_DIFFICULTY_CONFIGS[roomDifficulty]?.description}
+            </div>
+          </div>
+          <select
+            className="setting-select"
+            value={roomDifficulty}
+            onChange={(e) => setRoomDifficulty(e.target.value as AIDifficulty)}
+          >
+            {AI_DIFFICULTY_ORDER.map((diff) => (
+              <option key={diff} value={diff}>
+                {AI_DIFFICULTY_CONFIGS[diff].label}
+              </option>
+            ))}
           </select>
         </div>
         <button
