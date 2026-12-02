@@ -11,6 +11,8 @@ export interface AppSettings {
   difficulty: AIDifficulty;
   animationsEnabled: boolean;
   soundEnabled: boolean;
+  bgmEnabled: boolean;
+  voiceEnabled: boolean;
   practiceMode: boolean;
   ruleConfig: HengyangRuleConfig;
 }
@@ -21,6 +23,8 @@ export function createDefaultSettings(): AppSettings {
     difficulty: 'normal',
     animationsEnabled: true,
     soundEnabled: true,
+    bgmEnabled: true,
+    voiceEnabled: true,
     practiceMode: false,
     ruleConfig: cloneRuleConfig(DEFAULT_HENGYANG_CONFIG),
   };

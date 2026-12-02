@@ -15,6 +15,7 @@ import { playSound } from '../utils/sound';
 export interface GamePageProps {
   settings: AppSettings;
   resumedState: GameState | null;
+  onToggleBgm?: () => void;
   onBackHome: () => void;
   onOpenRules: () => void;
   onRoundSaved: () => void;
@@ -23,6 +24,7 @@ export interface GamePageProps {
 export const GamePage: React.FC<GamePageProps> = ({
   settings,
   resumedState,
+  onToggleBgm,
   onBackHome,
   onOpenRules,
   onRoundSaved,
@@ -156,6 +158,10 @@ export const GamePage: React.FC<GamePageProps> = ({
       canUndo={engineRef.current!.canUndo()}
       onUndo={handleUndo}
       animationsEnabled={settings.animationsEnabled}
+      soundEnabled={settings.soundEnabled}
+      voiceEnabled={settings.voiceEnabled}
+      bgmEnabled={settings.bgmEnabled}
+      onToggleBgm={onToggleBgm}
       statusMessage={statusMessage}
     />
   );

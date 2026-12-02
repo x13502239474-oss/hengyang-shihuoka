@@ -21,6 +21,8 @@ import {
   type PlayerStatistics,
   type StoredGameRecord,
 } from './storage';
+import { bgmPlayer } from './utils/bgm';
+import { getAudioContext } from './utils/sound';
 
 function getInitialRoomCodeFromUrl(): string {
   try {
@@ -60,6 +62,27 @@ export const App: React.FC = () => {
   useEffect(() => {
     refreshPersistence();
   }, [refreshPersistence]);
+
+  // 同步传统五声背景音乐开关，并在用户首次点击/触碰屏幕时自动解锁 iOS AudioContext
+  useEffect(() => {
+    const shouldPlay = settings.bgmEnabled && (route === 'game' || route === 'online');
+    bgmPlayer.setEnabled(shouldPlay);
+    return () => {
+      if (!shouldPlay) bgmPlayer.stop();
+    };
+  }, [settings.bgmEnabled, route]);
+
+  useEffect(() => {
+    const unlock = () => {
+      getAudioContext();
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    return () => window.removeEventListener('pointerdown', unlock);
+  }, []);
+
+  const handleToggleBgm = () => {
+    handleUpdateSettings({ ...settings, bgmEnabled: !settings.bgmEnabled });
+  };
 
   const handleUpdateSettings = (next: AppSettings) => {
     setSettings(next);
@@ -109,6 +132,7 @@ export const App: React.FC = () => {
           key={gameSessionKey}
           settings={settings}
           resumedState={resumedStateForGame}
+          onToggleBgm={handleToggleBgm}
           onBackHome={() => {
             refreshPersistence();
             setRoute('home');
@@ -122,6 +146,7 @@ export const App: React.FC = () => {
         <OnlinePage
           settings={settings}
           initialRoomCode={initialRoomCode}
+          onToggleBgm={handleToggleBgm}
           onBackHome={() => {
             try {
               window.history.replaceState({}, '', window.location.pathname);

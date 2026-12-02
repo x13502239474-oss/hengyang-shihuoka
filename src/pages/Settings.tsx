@@ -118,12 +118,34 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </div>
 
         <div className="setting-row">
-          <span>启用纸牌音效</span>
+          <span>启用纸牌音效与出牌提示音</span>
           <input
             type="checkbox"
             checked={settings.soundEnabled}
             onChange={(e) =>
               onUpdateSettings({ ...settings, soundEnabled: e.target.checked })
+            }
+          />
+        </div>
+
+        <div className="setting-row">
+          <span>启用出牌与动作语音播报</span>
+          <input
+            type="checkbox"
+            checked={settings.voiceEnabled}
+            onChange={(e) =>
+              onUpdateSettings({ ...settings, voiceEnabled: e.target.checked })
+            }
+          />
+        </div>
+
+        <div className="setting-row">
+          <span>启用传统五声背景音乐</span>
+          <input
+            type="checkbox"
+            checked={settings.bgmEnabled}
+            onChange={(e) =>
+              onUpdateSettings({ ...settings, bgmEnabled: e.target.checked })
             }
           />
         </div>

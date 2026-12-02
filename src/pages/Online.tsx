@@ -15,6 +15,7 @@ import { playSound } from '../utils/sound';
 export interface OnlinePageProps {
   settings: AppSettings;
   initialRoomCode?: string;
+  onToggleBgm?: () => void;
   onBackHome: () => void;
   onOpenRules: () => void;
 }
@@ -22,6 +23,7 @@ export interface OnlinePageProps {
 export const OnlinePage: React.FC<OnlinePageProps> = ({
   settings,
   initialRoomCode = '',
+  onToggleBgm,
   onBackHome,
   onOpenRules,
 }) => {
@@ -139,6 +141,10 @@ export const OnlinePage: React.FC<OnlinePageProps> = ({
         canUndo={false}
         onUndo={() => {}}
         animationsEnabled={settings.animationsEnabled}
+        soundEnabled={settings.soundEnabled}
+        voiceEnabled={settings.voiceEnabled}
+        bgmEnabled={settings.bgmEnabled}
+        onToggleBgm={onToggleBgm}
         statusMessage={statusText}
       />
     );
