@@ -6,10 +6,25 @@ import type {
   ServerToClientMessage,
 } from './types';
 
-export const ONLINE_WS_BASE = 'wss://hengyang-shihuoka-ws.food-note-ai.workers.dev';
+/**
+ * 优先走同源 Cloudflare Pages Functions (/ws/:room)，彻底避开国内易被拦截的 *.workers.dev；
+ * 若从 github.io 打开，则优先连 hengyang-shihuoka.pages.dev/ws/:room。
+ */
+export function resolveOnlineWsUrl(roomCode: string): string {
+  const encoded = encodeURIComponent(roomCode.toUpperCase());
+  if (typeof window !== 'undefined') {
+    const host = window.location.host;
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    if (host && !host.endsWith('github.io') && !host.startsWith('localhost') && !host.startsWith('127.0.0.1')) {
+      return `${proto}//${host}/ws/${encoded}`;
+    }
+  }
+  return `wss://hengyang-shihuoka.pages.dev/ws/${encoded}`;
+}
 
 const TOKEN_STORAGE_PREFIX = 'hy_online_token_';
 const NICKNAME_STORAGE_KEY = 'hy_online_nickname';
+const CONNECT_TIMEOUT_MS = 8000;
 
 export function getSavedNickname(): string {
   try {
@@ -61,7 +76,9 @@ export interface OnlineClientCallbacks {
 export class OnlineRoomClient {
   private ws: WebSocket | null = null;
   private closedByUser = false;
+  private hasEverConnected = false;
   private reconnectTimer: number | null = null;
+  private connectTimeoutTimer: number | null = null;
   private pingTimer: number | null = null;
   private reconnectAttempts = 0;
 
@@ -91,6 +108,7 @@ export class OnlineRoomClient {
 
   public connect(): void {
     this.closedByUser = false;
+    this.reconnectAttempts = 0;
     this.openSocket();
   }
 
@@ -100,11 +118,31 @@ export class OnlineRoomClient {
       this.reconnectAttempts === 0 ? 'connecting' : 'reconnecting'
     );
 
-    const url = `${ONLINE_WS_BASE}/ws/${encodeURIComponent(this.roomCode)}`;
+    const url = resolveOnlineWsUrl(this.roomCode);
     const ws = new WebSocket(url);
     this.ws = ws;
 
+    // 8 秒连接超时保护，避免国内弱网无限转圈
+    this.connectTimeoutTimer = window.setTimeout(() => {
+      if (ws.readyState !== WebSocket.OPEN) {
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+        if (!this.hasEverConnected) {
+          this.closedByUser = true;
+          this.callbacks.onStatusChange('closed');
+          this.callbacks.onError(
+            '连接联机服务器超时（8秒）。请确认当前网络可访问 pages.dev，或切换 5G/Wi-Fi 后重试。'
+          );
+        }
+      }
+    }, CONNECT_TIMEOUT_MS);
+
     ws.onopen = () => {
+      this.clearConnectTimeout();
+      this.hasEverConnected = true;
       this.reconnectAttempts = 0;
       this.callbacks.onStatusChange('connected');
       const existingToken = getRoomToken(this.roomCode);
@@ -139,13 +177,21 @@ export class OnlineRoomClient {
     };
 
     ws.onerror = () => {
-      // onclose handles reconnect
+      // handled in onclose / timeout
     };
 
     ws.onclose = () => {
       this.clearTimers();
       if (this.closedByUser) {
         this.callbacks.onStatusChange('closed');
+        return;
+      }
+      if (!this.hasEverConnected) {
+        this.closedByUser = true;
+        this.callbacks.onStatusChange('closed');
+        this.callbacks.onError(
+          '无法连接联机房间，请切换网络或直接使用 hengyang-shihuoka.pages.dev 打开重试。'
+        );
         return;
       }
       this.reconnectAttempts += 1;
@@ -190,7 +236,15 @@ export class OnlineRoomClient {
     }
   }
 
+  private clearConnectTimeout(): void {
+    if (this.connectTimeoutTimer !== null) {
+      window.clearTimeout(this.connectTimeoutTimer);
+      this.connectTimeoutTimer = null;
+    }
+  }
+
   private clearTimers(): void {
+    this.clearConnectTimeout();
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
