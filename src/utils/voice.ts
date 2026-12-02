@@ -47,7 +47,7 @@ function tryPlayStaticClip(clipKey: string): Promise<boolean> {
       return;
     }
 
-    const audio = new Audio(`./voices/${clipKey}.mp3`);
+    const audio = new Audio(`./voices/${clipKey}.wav`);
     audio.preload = 'auto';
     audio.oncanplaythrough = () => {
       audioClipCache.set(clipKey, audio);

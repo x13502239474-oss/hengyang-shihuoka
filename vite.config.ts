@@ -17,7 +17,7 @@ export default defineConfig({
       ],
       manifest: false, // Use public/manifest.json directly
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,json,woff2}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,json,woff2,wav,mp3}'],
         runtimeCaching: [
           {
             urlPattern: ({ request }) => request.destination === 'document',
