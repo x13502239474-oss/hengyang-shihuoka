@@ -141,4 +141,52 @@ describe('13.5 & 13.6 AI 合法性与 1000 局完整牌局压力测试', () => {
     expect(lastFrame.settlement?.summary).toBe(s.settlement?.summary);
     expect(lastFrame.settlement?.playerDeltas).toEqual(s.settlement?.playerDeltas);
   });
+
+  it('棋力对抗基准测试（300局）：困难AI vs 两个简单AI 必须取得显著正向胜率与净得分优势', () => {
+    const ROUNDS = 300;
+    let hardWins = 0;
+    let easyAvgWins = 0;
+    let hardTotalScore = 0;
+
+    for (let i = 0; i < ROUNDS; i++) {
+      const hardSeat = (i % 3) as PlayerIndex;
+      const dealer = ((i + 1) % 3) as PlayerIndex;
+      const engine = new HengyangGameEngine({
+        roundNumber: i + 1,
+        dealer,
+        seed: `bench-hard-vs-easy-${i}`,
+      });
+
+      let steps = 0;
+      while (!engine.isGameOver() && steps < 300) {
+        for (const p of engine.getActiveResponders()) {
+          if (engine.isGameOver()) break;
+          const view = engine.getPublicView(p);
+          const isHard = p === hardSeat;
+          const action = chooseAIAction(
+            view,
+            isHard ? 'steady' : 'aggressive',
+            isHard ? 'hard' : 'easy'
+          );
+          const res = engine.submitAction(action);
+          expect(res.ok).toBe(true);
+          steps += 1;
+        }
+      }
+
+      const st = engine.getState().settlement!;
+      if (!st.isDraw) {
+        if (st.winner === hardSeat) hardWins += 1;
+        else easyAvgWins += 0.5;
+      }
+      hardTotalScore += st.playerDeltas[hardSeat];
+    }
+
+    console.log(
+      `[300局棋力对抗] 困难AI胜=${hardWins}局 vs 简单AI单席均胜=${easyAvgWins.toFixed(1)}局, 困难AI净得分=${hardTotalScore}`
+    );
+
+    expect(hardWins).toBeGreaterThan(easyAvgWins);
+    expect(hardTotalScore).toBeGreaterThan(0);
+  }, 60000);
 });

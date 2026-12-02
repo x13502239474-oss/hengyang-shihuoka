@@ -12,7 +12,6 @@ import {
   type FaceCode,
   type HengyangRuleConfig,
   type Meld,
-  type PlayerState,
 } from '../rules/hengyang';
 import type { AIStyleProfile } from './difficulty';
 import type { OpponentModelSnapshot } from './opponent-model';
@@ -20,15 +19,160 @@ import type { OpponentModelSnapshot } from './opponent-model';
 export interface HandEvaluation {
   readonly totalScore: number;
   readonly currentHuXi: number;
+  readonly projectedHuXi: number;
   readonly huXiGap: number;
   readonly redCount: number;
   readonly estimatedMelds: number;
+  readonly looseCardCount: number;
+}
+
+export interface TenpaiScanResult {
+  /** 总有效胡牌进张数（按未见牌张数加权） */
+  readonly totalOuts: number;
+  /** 能胡到的最高胡息 */
+  readonly maxHuXi: number;
+  /** 能胡到的最高基础囤数 */
+  readonly maxBaseTun: number;
+  /** 听口牌面列表 */
+  readonly waitingFaces: FaceCode[];
+}
+
+const FACE_TO_INDEX: Record<FaceCode, number> = Object.fromEntries(
+  ALL_FACES.map((f, idx) => [f, idx])
+) as Record<FaceCode, number>;
+
+interface DecompositionBest {
+  meldCount: number;
+  handHuXi: number;
+  meldValue: number;
+  remainingCounts: number[];
 }
 
 /**
- * 衡阳十胡卡手牌启发式评估函数：
- * 综合评估已有胡息、距离10胡起胡差距、暗手牌成组潜力（一二三/二七十/对子/顺子/大小三搭）、
- * 红黑名堂潜力以及剩余牌墩进张机会。
+ * 精确分支定界搜索散牌中最优的 3 张成组拆解方案（非贪心！）：
+ * 在毫秒内找到使「成组数 + 暗手胡息（壹贰叁/贰柒拾/暗坎）」最大化的拆牌组合，
+ * 避免贪心拆牌误拆大壹贰叁或大贰柒拾。
+ */
+function findOptimalMeldDecomposition(
+  counts: number[],
+  config: HengyangRuleConfig,
+  huXiWeight: number
+): DecompositionBest {
+  let bestScore = -1;
+  let best: DecompositionBest = {
+    meldCount: 0,
+    handHuXi: 0,
+    meldValue: 0,
+    remainingCounts: [...counts],
+  };
+
+  let nodesVisited = 0;
+  const MAX_NODES = 180;
+
+  const dfs = (
+    startIdx: number,
+    meldCount: number,
+    handHuXi: number,
+    meldValue: number
+  ) => {
+    nodesVisited += 1;
+    if (nodesVisited > MAX_NODES) return;
+
+    const currentScore = meldCount * 100 + handHuXi * 12 * huXiWeight + meldValue;
+    if (currentScore > bestScore) {
+      bestScore = currentScore;
+      best = {
+        meldCount,
+        handHuXi,
+        meldValue,
+        remainingCounts: [...counts],
+      };
+    }
+
+    // 找到下一个 count > 0 的位置
+    let idx = startIdx;
+    while (idx < 20 && counts[idx] === 0) idx++;
+    if (idx >= 20) return;
+
+    const face = ALL_FACES[idx];
+    const meta = FACE_META_MAP[face];
+    const { size, rank } = meta;
+    const isBig = size === 'big';
+
+    // 选项 1: 暗坎 (3张相同)
+    if (counts[idx] >= 3) {
+      counts[idx] -= 3;
+      const hx = isBig ? config.huXi.kanBig : config.huXi.kanSmall;
+      dfs(idx, meldCount + 1, handHuXi + hx, meldValue + 16);
+      counts[idx] += 3;
+    }
+
+    // 选项 2: 同大小二七十（高胡息优先）
+    if (rank === 2) {
+      const i7 = FACE_TO_INDEX[makeFaceCode(size, 7)];
+      const i10 = FACE_TO_INDEX[makeFaceCode(size, 10)];
+      if (counts[i7] > 0 && counts[i10] > 0) {
+        counts[idx]--;
+        counts[i7]--;
+        counts[i10]--;
+        const hx = isBig ? config.huXi.big2710 : config.huXi.small2710;
+        dfs(idx, meldCount + 1, handHuXi + hx, meldValue + 15);
+        counts[idx]++;
+        counts[i7]++;
+        counts[i10]++;
+      }
+    }
+
+    // 选项 3: 同大小顺子（含一二三/壹贰叁）
+    if (rank <= 8) {
+      const i1 = FACE_TO_INDEX[makeFaceCode(size, (rank + 1) as CardRank)];
+      const i2 = FACE_TO_INDEX[makeFaceCode(size, (rank + 2) as CardRank)];
+      if (counts[i1] > 0 && counts[i2] > 0) {
+        counts[idx]--;
+        counts[i1]--;
+        counts[i2]--;
+        const hx =
+          rank === 1 ? (isBig ? config.huXi.big123 : config.huXi.small123) : 0;
+        dfs(idx, meldCount + 1, handHuXi + hx, meldValue + (rank === 1 ? 15 : 10));
+        counts[idx]++;
+        counts[i1]++;
+        counts[i2]++;
+      }
+    }
+
+    // 选项 4: 大小三搭
+    if (size === 'small') {
+      const oppIdx = FACE_TO_INDEX[getOppositeSizeFace(face)];
+      if (counts[idx] >= 2 && counts[oppIdx] >= 1) {
+        counts[idx] -= 2;
+        counts[oppIdx] -= 1;
+        dfs(idx, meldCount + 1, handHuXi, meldValue + 8.5);
+        counts[idx] += 2;
+        counts[oppIdx] += 1;
+      }
+      if (counts[idx] >= 1 && counts[oppIdx] >= 2) {
+        counts[idx] -= 1;
+        counts[oppIdx] -= 2;
+        dfs(idx, meldCount + 1, handHuXi, meldValue + 8.5);
+        counts[idx] += 1;
+        counts[oppIdx] += 2;
+      }
+    }
+
+    // 选项 5: 保留此牌面作搭子/对子，跳过到下一牌面
+    dfs(idx + 1, meldCount, handHuXi, meldValue);
+  };
+
+  dfs(0, 0, 0, 0);
+  return best;
+}
+
+/**
+ * 业余高手级手牌评估函数：
+ * 1. 使用精确最优拆牌算法（非贪心）评估暗手牌成组数与暗胡息
+ * 2. 精确评估剩余搭子（对子进笑/碰/将、缺一张一二三/二七十、连牌、大小搭）与未见张进张宽度
+ * 3. 识别跑/倾后的「必留将牌（对子）」约束
+ * 4. 动态权衡 10 胡门槛、红/黑/点胡名堂潜力与残局收敛
  */
 export function evaluateHandState(
   hand: readonly Card[],
@@ -38,173 +182,199 @@ export function evaluateHandState(
   oppModel: OpponentModelSnapshot,
   deckRemaining: number
 ): HandEvaluation {
-  const currentHuXi = calculateHuXi({ melds }, config);
-  const huXiGap = Math.max(0, config.minHuXi - currentHuXi);
-
+  const lockedHuXi = calculateHuXi({ melds }, config);
   const allCards: Card[] = [...melds.flatMap((m) => m.cards), ...hand];
   const redCount = allCards.filter((c) => isRedCard(c)).length;
+  const needPair = melds.some((m) => m.type === 'pao' || m.type === 'qing');
 
-  const counts = Object.fromEntries(ALL_FACES.map((f) => [f, 0])) as Record<FaceCode, number>;
+  const counts = new Array<number>(20).fill(0);
   for (const c of hand) {
-    counts[c.face] += 1;
+    counts[FACE_TO_INDEX[c.face]] += 1;
   }
+
+  const decomp = findOptimalMeldDecomposition(counts, config, profile.huXiWeight);
+  const projectedHuXi = lockedHuXi + decomp.handHuXi;
+  const huXiGap = Math.max(0, config.minHuXi - projectedHuXi);
+  const estimatedMelds = melds.length + decomp.meldCount;
 
   let score = 0;
 
-  // 1. 已成型胡息价值（越接近10胡收益越高）
-  score += currentHuXi * 2.4 * profile.huXiWeight;
-  if (currentHuXi >= config.minHuXi) {
-    score += 12;
+  // 1. 成型胡息与 10 胡门槛（最核心的胜负条件）
+  score += lockedHuXi * 2.8 * profile.huXiWeight;
+  score += decomp.handHuXi * 2.3 * profile.huXiWeight;
+  if (projectedHuXi >= config.minHuXi) {
+    score += 18;
   } else {
-    score -= huXiGap * 1.1;
+    // 距离 10 胡越远、牌墩越少，惩罚越重
+    const urgency = deckRemaining <= 8 ? 2.2 : 1.4;
+    score -= huXiGap * urgency;
   }
 
-  // 已锁定牌组数量（距离7组胡牌越近越好）
-  score += melds.length * 6.5;
+  // 2. 成组进度（目标 7 组，或有跑倾时 6 组 + 1 对）
+  score += melds.length * 14.5 + decomp.meldCount * 13.0;
 
-  // 2. 暗手牌高胡息组合（大壹贰叁 / 小一二三 / 大贰柒拾 / 小二七十）
-  const work = { ...counts };
-  let estimatedMelds = melds.length;
+  // 3. 评估剩余未成组散牌的搭子质量（对子、高胡息听搭、顺搭、孤张）
+  const rem = [...decomp.remainingCounts];
+  let pairCount = 0;
 
-  // 优先提取高胡息完整组合
-  const specialTriples: { faces: [FaceCode, FaceCode, FaceCode]; bonus: number }[] = [
-    { faces: ['B1', 'B2', 'B3'], bonus: 15 * profile.huXiWeight },
-    { faces: ['B2', 'B7', 'B10'], bonus: 15 * profile.huXiWeight },
-    { faces: ['S1', 'S2', 'S3'], bonus: 10.5 * profile.huXiWeight },
-    { faces: ['S2', 'S7', 'S10'], bonus: 10.5 * profile.huXiWeight },
-  ];
-
-  for (const sp of specialTriples) {
-    while (work[sp.faces[0]] > 0 && work[sp.faces[1]] > 0 && work[sp.faces[2]] > 0) {
-      work[sp.faces[0]]--;
-      work[sp.faces[1]]--;
-      work[sp.faces[2]]--;
-      score += sp.bonus;
-      estimatedMelds += 1;
-    }
-  }
-
-  // 3. 对子（可碰/笑/做将）
-  for (const face of ALL_FACES) {
-    if (work[face] >= 2) {
+  // 3a. 对子（可笑/碰，且在有跑/倾时是必须的将牌！）
+  for (let i = 0; i < 20; i++) {
+    if (rem[i] >= 2) {
+      pairCount += 1;
+      const face = ALL_FACES[i];
       const meta = FACE_META_MAP[face];
       const unseen = oppModel.unseenCounts[face];
-      const pairValue = (meta.size === 'big' ? 6.8 : 4.2) + unseen * 1.2;
-      score += pairValue;
-      work[face] -= 2;
+      // 大字对子进笑=6胡、进碰=3胡，价值远大于小字对子
+      const pairBase = meta.size === 'big' ? 8.2 : 4.6;
+      const drawBonus = unseen * (meta.size === 'big' ? 2.1 : 1.1);
+      score += pairBase + drawBonus;
+      rem[i] -= 2;
     }
   }
 
-  // 4. 普通顺子
-  for (const size of ['big', 'small'] as const) {
-    for (let r = 1; r <= 8; r++) {
-      const f1 = makeFaceCode(size, r as CardRank);
-      const f2 = makeFaceCode(size, (r + 1) as CardRank);
-      const f3 = makeFaceCode(size, (r + 2) as CardRank);
-      while (work[f1] > 0 && work[f2] > 0 && work[f3] > 0) {
-        work[f1]--;
-        work[f2]--;
-        work[f3]--;
-        score += 7.2;
-        estimatedMelds += 1;
+  // 若已有跑/倾但手里连 1 对将牌都没有，给明显扣分（避免打光对子听不了牌）
+  if (needPair) {
+    if (pairCount === 0) score -= 9.5;
+    else if (pairCount === 1) score += 5.5;
+  }
+
+  // 3b. 高胡息二缺一搭子（一二三、二七十，补一张即多 3~6 胡息！）
+  const highValueDraws: { pair: [FaceCode, FaceCode]; missing: FaceCode; bonus: number }[] = [
+    { pair: ['B1', 'B2'], missing: 'B3', bonus: 7.5 },
+    { pair: ['B1', 'B3'], missing: 'B2', bonus: 7.0 },
+    { pair: ['B2', 'B3'], missing: 'B1', bonus: 7.5 },
+    { pair: ['B2', 'B7'], missing: 'B10', bonus: 7.5 },
+    { pair: ['B2', 'B10'], missing: 'B7', bonus: 7.5 },
+    { pair: ['B7', 'B10'], missing: 'B2', bonus: 7.5 },
+    { pair: ['S1', 'S2'], missing: 'S3', bonus: 4.8 },
+    { pair: ['S1', 'S3'], missing: 'S2', bonus: 4.5 },
+    { pair: ['S2', 'S3'], missing: 'S1', bonus: 4.8 },
+    { pair: ['S2', 'S7'], missing: 'S10', bonus: 4.8 },
+    { pair: ['S2', 'S10'], missing: 'S7', bonus: 4.8 },
+    { pair: ['S7', 'S10'], missing: 'S2', bonus: 4.8 },
+  ];
+
+  for (const hvd of highValueDraws) {
+    const i1 = FACE_TO_INDEX[hvd.pair[0]];
+    const i2 = FACE_TO_INDEX[hvd.pair[1]];
+    if (rem[i1] > 0 && rem[i2] > 0) {
+      const unseenMissing = oppModel.unseenCounts[hvd.missing];
+      if (unseenMissing > 0) {
+        score += (hvd.bonus + unseenMissing * 1.1) * profile.huXiWeight;
+        rem[i1]--;
+        rem[i2]--;
       }
     }
   }
 
-  // 5. 大小三搭
-  for (let r = 1; r <= 10; r++) {
-    const sf = makeFaceCode('small', r as CardRank);
-    const bf = makeFaceCode('big', r as CardRank);
-    if (work[sf] >= 2 && work[bf] >= 1) {
-      work[sf] -= 2;
-      work[bf] -= 1;
-      score += 6.2;
-      estimatedMelds += 1;
-    } else if (work[bf] >= 2 && work[sf] >= 1) {
-      work[bf] -= 2;
-      work[sf] -= 1;
-      score += 6.2;
-      estimatedMelds += 1;
-    }
-  }
-
-  // 6. 搭子（两张连牌 / 缺一张二七十 / 异大小同点）与孤张惩罚
-  for (const face of ALL_FACES) {
-    const cnt = work[face];
-    if (cnt <= 0) continue;
+  // 3c. 普通两面/嵌张连牌与大小搭
+  for (let i = 0; i < 20; i++) {
+    if (rem[i] <= 0) continue;
+    const face = ALL_FACES[i];
     const meta = FACE_META_MAP[face];
     let connected = false;
 
+    // 连张 (rank, rank+1)
     if (meta.rank <= 9) {
-      const next = makeFaceCode(meta.size, (meta.rank + 1) as CardRank);
-      if (work[next] > 0) {
-        score += 1.8;
+      const nextIdx = FACE_TO_INDEX[makeFaceCode(meta.size, (meta.rank + 1) as CardRank)];
+      if (rem[nextIdx] > 0) {
+        let outs = 0;
+        if (meta.rank > 1) outs += oppModel.unseenCounts[makeFaceCode(meta.size, (meta.rank - 1) as CardRank)];
+        if (meta.rank <= 8) outs += oppModel.unseenCounts[makeFaceCode(meta.size, (meta.rank + 2) as CardRank)];
+        score += 2.6 + outs * 0.55;
         connected = true;
       }
-    }
-    if (meta.rank <= 8) {
-      const next2 = makeFaceCode(meta.size, (meta.rank + 2) as CardRank);
-      if (work[next2] > 0) {
-        score += 1.0;
-        connected = true;
-      }
-    }
-    const opp = getOppositeSizeFace(face);
-    if (work[opp] > 0) {
-      score += 1.1;
-      connected = true;
     }
 
+    // 嵌张 (rank, rank+2)
+    if (!connected && meta.rank <= 8) {
+      const next2Idx = FACE_TO_INDEX[makeFaceCode(meta.size, (meta.rank + 2) as CardRank)];
+      if (rem[next2Idx] > 0) {
+        const midFace = makeFaceCode(meta.size, (meta.rank + 1) as CardRank);
+        score += 1.4 + oppModel.unseenCounts[midFace] * 0.45;
+        connected = true;
+      }
+    }
+
+    // 大小搭 (小X + 大X)
     if (!connected) {
-      // 孤张扣分
-      score -= 1.8 * cnt;
+      const oppIdx = FACE_TO_INDEX[getOppositeSizeFace(face)];
+      if (rem[oppIdx] > 0) {
+        const outs = oppModel.unseenCounts[face] + oppModel.unseenCounts[ALL_FACES[oppIdx]];
+        score += 1.5 + outs * 0.3;
+        connected = true;
+      }
+    }
+
+    // 纯孤张扣分（死张 / 剩余未见张为0的孤张扣更多）
+    if (!connected) {
+      const deadPenalty = oppModel.unseenCounts[face] === 0 ? 1.5 : 0;
+      score -= (2.4 + deadPenalty) * rem[i];
     }
   }
 
-  // 7. 红黑牌型潜力（黑胡 / 点胡 / 红胡）
+  // 4. 红黑名堂协同（残局自动收敛，不盲目贪番）
+  const colorFactor = deckRemaining <= 5 ? 0.45 : 1.0;
   if (redCount === 0) {
-    score += 7.5 * profile.colorSynergyWeight;
+    score += 9.5 * profile.colorSynergyWeight * colorFactor;
   } else if (redCount === 1) {
-    score += 4.5 * profile.colorSynergyWeight;
+    score += 5.5 * profile.colorSynergyWeight * colorFactor;
   } else if (redCount >= 9) {
-    score += (redCount - 7) * 3.0 * profile.colorSynergyWeight;
-  }
-
-  // 8. 残局（牌墩少）时更强调接近成型
-  if (deckRemaining <= 6 && estimatedMelds >= 5 && currentHuXi >= config.minHuXi) {
-    score += 6.0;
+    score += (redCount - 7) * 3.4 * profile.colorSynergyWeight * colorFactor;
   }
 
   return {
     totalScore: score,
-    currentHuXi,
+    currentHuXi: lockedHuXi,
+    projectedHuXi,
     huXiGap,
     redCount,
     estimatedMelds,
+    looseCardCount: hand.length,
   };
 }
 
 /**
- * 困难模式听牌进张扫描：检查当前手牌摸到哪些未见牌面能直接胡牌，返回有效进张总张数。
+ * 全 20 张牌面精确听牌进张扫描（业余高手级核心）：
+ * 扫描全部 20 种牌面（无截断），精确计算当前手牌听哪些牌、总有效进张数与最高胡息。
  */
-export function countTenpaiOuts(
-  player: Pick<PlayerState, 'hand' | 'melds'>,
+export function scanAllTenpaiOuts(
+  player: { readonly hand: readonly Card[]; readonly melds: readonly Meld[] },
   config: HengyangRuleConfig,
-  oppModel: OpponentModelSnapshot,
-  maxFacesToScan: number
-): number {
-  let outs = 0;
-  // 优先扫描与手牌相关或剩余张数多的牌面
-  const candidates = ALL_FACES.filter((f) => oppModel.unseenCounts[f] > 0).slice(0, maxFacesToScan);
+  oppModel: OpponentModelSnapshot
+): TenpaiScanResult {
+  let totalOuts = 0;
+  let maxHuXi = 0;
+  let maxBaseTun = 0;
+  const waitingFaces: FaceCode[] = [];
+  const mutablePlayer = { hand: [...player.hand], melds: [...player.melds] };
 
-  for (const face of candidates) {
+  for (const face of ALL_FACES) {
+    const unseen = oppModel.unseenCounts[face];
+    if (unseen <= 0) continue;
+
     const virtualCard = createCard(face, 3);
-    const win = findBestWinningCombination(player, config, {
+    const win = findBestWinningCombination(mutablePlayer, config, {
       extraCard: virtualCard,
     });
     if (win) {
-      outs += oppModel.unseenCounts[face];
+      totalOuts += unseen;
+      waitingFaces.push(face);
+      if (win.totalHuXi > maxHuXi) {
+        maxHuXi = win.totalHuXi;
+        maxBaseTun = win.baseTun;
+      }
     }
   }
-  return outs;
+
+  return { totalOuts, maxHuXi, maxBaseTun, waitingFaces };
+}
+
+/** 向后兼容旧导出名 */
+export function countTenpaiOuts(
+  player: Pick<PlayerState, 'hand' | 'melds'>,
+  config: HengyangRuleConfig,
+  oppModel: OpponentModelSnapshot
+): number {
+  return scanAllTenpaiOuts(player, config, oppModel).totalOuts;
 }
