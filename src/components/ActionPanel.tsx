@@ -26,6 +26,7 @@ const SUBTYPE_LABEL: Record<QiaCombination['subType'], string> = {
 };
 
 export interface ActionPanelProps {
+  viewerSeat?: 0 | 1 | 2;
   legalActions: readonly LegalAction[];
   canDiscard: boolean;
   selectedCardId: string | null;
@@ -34,6 +35,7 @@ export interface ActionPanelProps {
 }
 
 export const ActionPanel: React.FC<ActionPanelProps> = ({
+  viewerSeat = 0,
   legalActions,
   canDiscard,
   selectedCardId,
@@ -49,7 +51,7 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
     if (la.type === 'qia') {
       if (qiaOptions.length === 1) {
         onAction({
-          player: 0,
+          player: viewerSeat,
           type: 'qia',
           qiaChoiceIndex: 0,
           qiaCombo: qiaOptions[0],
@@ -61,7 +63,7 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
     }
 
     onAction({
-      player: 0,
+      player: viewerSeat,
       type: la.type,
     });
   };
@@ -75,7 +77,7 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
           disabled={!selectedCardId}
           onClick={() => {
             if (selectedCardId) {
-              onAction({ player: 0, type: 'discard', cardId: selectedCardId });
+              onAction({ player: viewerSeat, type: 'discard', cardId: selectedCardId });
             }
           }}
         >
@@ -126,7 +128,7 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
                   onClick={() => {
                     setShowQiaPicker(false);
                     onAction({
-                      player: 0,
+                      player: viewerSeat,
                       type: 'qia',
                       qiaChoiceIndex: idx,
                       qiaCombo: opt,

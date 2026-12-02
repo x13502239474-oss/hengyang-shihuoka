@@ -4,6 +4,7 @@ import { CardGuidePage } from './pages/CardGuide';
 import { GamePage } from './pages/Game';
 import { HistoryPage } from './pages/History';
 import { HomePage, type PageRoute } from './pages/Home';
+import { OnlinePage } from './pages/Online';
 import { RulesPage } from './pages/Rules';
 import { SettingsPage } from './pages/Settings';
 import {
@@ -21,8 +22,20 @@ import {
   type StoredGameRecord,
 } from './storage';
 
+function getInitialRoomCodeFromUrl(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('room') || '').trim().toUpperCase();
+  } catch {
+    return '';
+  }
+}
+
 export const App: React.FC = () => {
-  const [route, setRoute] = useState<PageRoute>('home');
+  const [initialRoomCode] = useState<string>(() => getInitialRoomCodeFromUrl());
+  const [route, setRoute] = useState<PageRoute>(() =>
+    getInitialRoomCodeFromUrl() ? 'online' : 'home'
+  );
   const [previousRoute, setPreviousRoute] = useState<PageRoute>('home');
   const [settings, setSettings] = useState<AppSettings>(() => createDefaultSettings());
   const [stats, setStats] = useState<PlayerStatistics>(() => createEmptyStatistics());
@@ -105,10 +118,32 @@ export const App: React.FC = () => {
         />
       )}
 
+      {route === 'online' && (
+        <OnlinePage
+          settings={settings}
+          initialRoomCode={initialRoomCode}
+          onBackHome={() => {
+            try {
+              window.history.replaceState({}, '', window.location.pathname);
+            } catch {
+              // ignore
+            }
+            setRoute('home');
+          }}
+          onOpenRules={() => navigateTo('rules')}
+        />
+      )}
+
       {route === 'rules' && (
         <RulesPage
           config={settings.ruleConfig}
-          onBack={() => setRoute(previousRoute === 'game' ? 'game' : 'home')}
+          onBack={() =>
+            setRoute(
+              previousRoute === 'game' || previousRoute === 'online'
+                ? previousRoute
+                : 'home'
+            )
+          }
           onBackHome={() => setRoute('home')}
           onOpenSettings={() => navigateTo('settings')}
         />

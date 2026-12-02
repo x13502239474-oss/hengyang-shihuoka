@@ -2,7 +2,14 @@ import React from 'react';
 import type { PlayerStatistics, StoredGameRecord } from '../storage';
 import type { AIDifficulty } from '../rules/hengyang';
 
-export type PageRoute = 'home' | 'game' | 'rules' | 'guide' | 'history' | 'settings';
+export type PageRoute =
+  | 'home'
+  | 'game'
+  | 'online'
+  | 'rules'
+  | 'guide'
+  | 'history'
+  | 'settings';
 
 export interface HomePageProps {
   stats: PlayerStatistics;
@@ -104,7 +111,19 @@ export const HomePage: React.FC<HomePageProps> = ({
           className={hasActiveGame ? 'secondary-btn' : 'primary-btn'}
           onClick={onStartNewGame}
         >
-          {hasActiveGame ? '开始全新对局' : '开始游戏'}
+          {hasActiveGame ? '开始单机新局' : '单机游戏（离线）'}
+        </button>
+        <button
+          type="button"
+          className="secondary-btn"
+          style={{
+            background: 'linear-gradient(145deg, rgba(44, 122, 91, 0.85) 0%, rgba(25, 77, 56, 0.92) 100%)',
+            borderColor: 'var(--gold-accent)',
+            color: '#fff6e0',
+          }}
+          onClick={() => onNavigate('online')}
+        >
+          好友在线对战（2人+AI / 3人）
         </button>
       </div>
 

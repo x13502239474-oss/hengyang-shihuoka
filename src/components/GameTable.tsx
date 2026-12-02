@@ -2,8 +2,10 @@ import React from 'react';
 import {
   calculateHuXi,
   formatCardLabel,
+  getNextPlayer,
   type LegalAction,
   type PlayerAction,
+  type PlayerIndex,
 } from '../rules/hengyang';
 import type { GameState } from '../engine';
 import { ActionPanel } from './ActionPanel';
@@ -15,6 +17,8 @@ import { SettlementPanel } from './SettlementPanel';
 
 export interface GameTableProps {
   state: GameState;
+  viewerSeat?: PlayerIndex;
+  roomBadge?: string;
   selectedCardId: string | null;
   onSelectCard: (cardId: string | null) => void;
   onHumanAction: (action: PlayerAction) => void;
@@ -29,6 +33,8 @@ export interface GameTableProps {
 
 export const GameTable: React.FC<GameTableProps> = ({
   state,
+  viewerSeat = 0,
+  roomBadge,
   selectedCardId,
   onSelectCard,
   onHumanAction,
@@ -40,13 +46,16 @@ export const GameTable: React.FC<GameTableProps> = ({
   animationsEnabled,
   statusMessage,
 }) => {
-  const human = state.players[0];
-  const aiA = state.players[1];
-  const aiB = state.players[2];
+  const nextSeat = getNextPlayer(viewerSeat);
+  const prevSeat = getNextPlayer(nextSeat);
 
-  const humanLegal = state.legalActionsByPlayer[0];
+  const human = state.players[viewerSeat];
+  const topOpponent = state.players[prevSeat];
+  const midOpponent = state.players[nextSeat];
+
+  const humanLegal = state.legalActionsByPlayer[viewerSeat];
   const canHumanDiscard =
-    state.phase === 'await_discard' && state.currentTurnPlayer === 0;
+    state.phase === 'await_discard' && state.currentTurnPlayer === viewerSeat;
   const humanHuXi = calculateHuXi(human, state.config);
 
   const pending = state.pendingCard;
@@ -61,7 +70,8 @@ export const GameTable: React.FC<GameTableProps> = ({
             大厅
           </button>
           <span className="round-badge">
-            第 {state.roundNumber} 局{state.practiceMode ? ' · 练习' : ''}
+            第 {state.roundNumber} 局
+            {roomBadge ? ` · ${roomBadge}` : state.practiceMode ? ' · 练习' : ''}
           </span>
         </div>
         <div className="topbar-right">
@@ -81,11 +91,11 @@ export const GameTable: React.FC<GameTableProps> = ({
         </div>
       </header>
 
-      {/* 顶部：AI 对手 A（稳健型） */}
+      {/* 顶部：上家对手 */}
       <PlayerSeat
-        player={aiA}
-        isDealer={state.dealer === 1}
-        isCurrentTurn={state.currentTurnPlayer === 1}
+        player={topOpponent}
+        isDealer={state.dealer === topOpponent.id}
+        isCurrentTurn={state.currentTurnPlayer === topOpponent.id}
         config={state.config}
       />
 
@@ -136,19 +146,19 @@ export const GameTable: React.FC<GameTableProps> = ({
         </div>
       </section>
 
-      {/* 中间偏下：AI 对手 B（进攻型） */}
+      {/* 中间偏下：下家对手 */}
       <PlayerSeat
-        player={aiB}
-        isDealer={state.dealer === 2}
-        isCurrentTurn={state.currentTurnPlayer === 2}
+        player={midOpponent}
+        isDealer={state.dealer === midOpponent.id}
+        isCurrentTurn={state.currentTurnPlayer === midOpponent.id}
         config={state.config}
       />
 
-      {/* 底部：真人玩家状态栏、公开牌组、操作区、竖列手牌 */}
+      {/* 底部：当前视角真人玩家状态栏、公开牌组、操作区、竖列手牌 */}
       <section className="human-area">
         <div className="human-status-row">
           <div className="seat-name-group">
-            {state.dealer === 0 && <span className="dealer-seal">庄</span>}
+            {state.dealer === viewerSeat && <span className="dealer-seal">庄</span>}
             <span>{human.name}</span>
             <span className="seat-score">
               {human.score >= 0 ? `+${human.score}` : human.score} 分
@@ -176,6 +186,7 @@ export const GameTable: React.FC<GameTableProps> = ({
         )}
 
         <ActionPanel
+          viewerSeat={viewerSeat}
           legalActions={humanLegal as LegalAction[]}
           canDiscard={canHumanDiscard}
           selectedCardId={selectedCardId}
@@ -192,7 +203,7 @@ export const GameTable: React.FC<GameTableProps> = ({
           selectedCardId={selectedCardId}
           onSelectCard={onSelectCard}
           onDiscardCard={(cardId) =>
-            onHumanAction({ player: 0, type: 'discard', cardId })
+            onHumanAction({ player: viewerSeat, type: 'discard', cardId })
           }
         />
       </section>
