@@ -1,0 +1,33 @@
+{
+  "name": "衡阳十胡卡 · 三人跑胡子",
+  "short_name": "衡阳十胡卡",
+  "description": "衡阳十胡卡三人制单机跑胡子 PWA，传统字牌质感，完整十胡卡规则引擎与本地双 AI，支持离线安装。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#19110b",
+  "theme_color": "#19110b",
+  "lang": "zh-CN",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

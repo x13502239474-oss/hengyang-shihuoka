@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="96" fill="#22150d"/>
+  <rect x="36" y="36" width="440" height="440" rx="74" fill="#5d1f19" stroke="#d4aa5a" stroke-width="14"/>
+  <rect x="128" y="72" width="256" height="368" rx="30" fill="#f8f1df" stroke="#b89d6d" stroke-width="10"/>
+  <text x="256" y="298" text-anchor="middle" font-family="Songti SC, SimSun, serif" font-size="188" font-weight="800" fill="#b9241c">拾</text>
+  <text x="256" y="394" text-anchor="middle" font-family="Songti SC, SimSun, serif" font-size="48" font-weight="700" fill="#1c1917">衡阳十胡卡</text>
+</svg>
