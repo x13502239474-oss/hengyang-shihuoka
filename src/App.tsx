@@ -75,6 +75,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const unlock = () => {
       getAudioContext();
+      bgmPlayer.unlock();
     };
     window.addEventListener('pointerdown', unlock, { passive: true });
     return () => window.removeEventListener('pointerdown', unlock);
