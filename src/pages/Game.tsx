@@ -137,6 +137,25 @@ export const GamePage: React.FC<GamePageProps> = ({
     syncState();
   };
 
+  const handleRestartRound = () => {
+    const eng = engineRef.current!;
+    savedRoundSeedRef.current = null;
+    eng.restartCurrentRound({
+      config: settings.ruleConfig,
+      practiceMode: settings.practiceMode,
+    });
+    setSelectedCardId(null);
+    setStatusMessage('已重新开始本局');
+    playSound('deal', settings.soundEnabled);
+    syncState();
+  };
+
+  const handleAbandonRound = () => {
+    clearActiveGame();
+    setSelectedCardId(null);
+    onBackHome();
+  };
+
   const handleUndo = () => {
     const eng = engineRef.current!;
     if (eng.undo()) {
@@ -153,6 +172,8 @@ export const GamePage: React.FC<GamePageProps> = ({
       onSelectCard={setSelectedCardId}
       onHumanAction={handleHumanAction}
       onNextRound={handleNextRound}
+      onRestartRound={handleRestartRound}
+      onAbandonRound={handleAbandonRound}
       onBackHome={onBackHome}
       onOpenRules={onOpenRules}
       canUndo={engineRef.current!.canUndo()}

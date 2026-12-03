@@ -3,6 +3,16 @@ import type { AIDifficulty, HengyangRuleConfig, PlayerAction, PlayerIndex } from
 
 export type RoomMode = '3p_human' | '2p_plus_ai';
 
+export type RoundControlAction = 'restart_round' | 'abandon_round';
+
+export interface RoundVoteState {
+  readonly action: RoundControlAction;
+  readonly initiatorSeat: PlayerIndex;
+  readonly initiatorName: string;
+  readonly expiresAt: number;
+  readonly votes: Record<PlayerIndex, 'agree' | 'pending'>;
+}
+
 export interface OnlineSeatInfo {
   readonly seat: PlayerIndex;
   readonly kind: 'empty' | 'human' | 'ai';
@@ -21,6 +31,8 @@ export interface RoomSnapshot {
   readonly yourSeat: PlayerIndex | null;
   readonly yourToken?: string;
   readonly gameState: GameState | null;
+  readonly pendingVote: RoundVoteState | null;
+  readonly notice?: string;
 }
 
 export type ClientToServerMessage =
@@ -35,6 +47,8 @@ export type ClientToServerMessage =
   | { type: 'start_game'; fillEmptyWithAI?: boolean }
   | { type: 'submit_action'; action: PlayerAction }
   | { type: 'next_round' }
+  | { type: 'request_round_control'; action: RoundControlAction }
+  | { type: 'vote_round_control'; accept: boolean }
   | { type: 'ping' };
 
 export type ServerToClientMessage =

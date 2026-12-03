@@ -14,6 +14,8 @@ import type {
   OnlineSeatInfo,
   RoomMode,
   RoomSnapshot,
+  RoundControlAction,
+  RoundVoteState,
   ServerToClientMessage,
 } from '../../src/online/types';
 
@@ -91,6 +93,9 @@ export class GameRoomDO extends DurableObject<Env> {
   private engine: HengyangGameEngine | null = null;
   private sockets = new Map<WebSocket, ClientAttachment>();
   private aiTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingVote: RoundVoteState | null = null;
+  private voteTimer: ReturnType<typeof setTimeout> | null = null;
+  private notice: string | undefined = undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -128,12 +133,20 @@ export class GameRoomDO extends DurableObject<Env> {
     });
 
     server.addEventListener('close', () => {
+      const att = this.sockets.get(server);
       this.sockets.delete(server);
+      if (att) {
+        this.handleDisconnectDuringVote(att.seat);
+      }
       this.broadcastAll();
     });
 
     server.addEventListener('error', () => {
+      const att = this.sockets.get(server);
       this.sockets.delete(server);
+      if (att) {
+        this.handleDisconnectDuringVote(att.seat);
+      }
       this.broadcastAll();
     });
 
@@ -169,6 +182,13 @@ export class GameRoomDO extends DurableObject<Env> {
       gameState: this.engine
         ? sanitizeGameStateForSeat(this.engine.getState(), seatIdx)
         : null,
+      pendingVote: this.pendingVote
+        ? {
+            ...this.pendingVote,
+            votes: { ...this.pendingVote.votes },
+          }
+        : null,
+      notice: this.notice,
     };
   }
 
@@ -218,6 +238,16 @@ export class GameRoomDO extends DurableObject<Env> {
 
     if (msg.type === 'next_round') {
       this.handleNextRound(ws);
+      return;
+    }
+
+    if (msg.type === 'request_round_control') {
+      this.handleRequestRoundControl(ws, att, msg.action);
+      return;
+    }
+
+    if (msg.type === 'vote_round_control') {
+      this.handleVoteRoundControl(ws, att, Boolean(msg.accept));
     }
   }
 
@@ -351,6 +381,8 @@ export class GameRoomDO extends DurableObject<Env> {
       }
     }
 
+    this.clearPendingVote();
+    this.notice = undefined;
     this.status = 'playing';
     this.broadcastAll();
     this.scheduleAITurnsIfNeeded();
@@ -366,6 +398,8 @@ export class GameRoomDO extends DurableObject<Env> {
       return;
     }
 
+    this.notice = undefined;
+
     // 服务端强校验：只能提交自己座位的动作（防伪造他人出牌）
     const authoritativeAction = {
       ...action,
@@ -378,6 +412,10 @@ export class GameRoomDO extends DurableObject<Env> {
       return;
     }
 
+    if (this.engine.isGameOver()) {
+      this.clearPendingVote();
+    }
+
     this.broadcastAll();
     this.scheduleAITurnsIfNeeded();
   }
@@ -388,11 +426,20 @@ export class GameRoomDO extends DurableObject<Env> {
       return;
     }
 
+    this.clearPendingVote();
+    this.notice = undefined;
     this.engine.startNextRound({
       config: this.ruleConfig,
       practiceMode: false,
     });
 
+    this.syncSeatsToEngine();
+    this.broadcastAll();
+    this.scheduleAITurnsIfNeeded();
+  }
+
+  private syncSeatsToEngine(): void {
+    if (!this.engine) return;
     const st = this.engine.getState();
     for (const pIdx of [0, 1, 2] as PlayerIndex[]) {
       (st.players[pIdx] as { isHuman: boolean }).isHuman =
@@ -402,9 +449,158 @@ export class GameRoomDO extends DurableObject<Env> {
           this.seats[pIdx].aiStyle ?? 'steady';
       }
     }
+  }
+
+  private clearPendingVote(): void {
+    if (this.voteTimer) {
+      clearTimeout(this.voteTimer);
+      this.voteTimer = null;
+    }
+    this.pendingVote = null;
+  }
+
+  private handleDisconnectDuringVote(seat: PlayerIndex): void {
+    if (!this.pendingVote) return;
+    // 若该座位已完全离线，默认视为同意，避免断线卡住其余玩家
+    if (!this.isSeatConnected(seat) && this.pendingVote.votes[seat] === 'pending') {
+      const nextVotes: Record<PlayerIndex, 'agree' | 'pending'> = {
+        ...this.pendingVote.votes,
+        [seat]: 'agree',
+      };
+      this.pendingVote = {
+        ...this.pendingVote,
+        votes: nextVotes,
+      };
+      if (this.isVoteUnanimous(nextVotes)) {
+        this.executeRoundControl(this.pendingVote.action);
+      }
+    }
+  }
+
+  private isVoteUnanimous(votes: Record<PlayerIndex, 'agree' | 'pending'>): boolean {
+    return votes[0] === 'agree' && votes[1] === 'agree' && votes[2] === 'agree';
+  }
+
+  private handleRequestRoundControl(
+    ws: WebSocket,
+    att: ClientAttachment,
+    action: RoundControlAction
+  ): void {
+    if (!this.engine || this.status !== 'playing') {
+      this.sendToSocket(ws, { type: 'error', message: '当前不在对局中' });
+      return;
+    }
+
+    if (this.pendingVote) {
+      this.sendToSocket(ws, { type: 'error', message: '当前已有进行中的投票，请先表决' });
+      return;
+    }
+
+    this.notice = undefined;
+    const votes: Record<PlayerIndex, 'agree' | 'pending'> = {
+      0: 'agree',
+      1: 'agree',
+      2: 'agree',
+    };
+
+    for (const pIdx of [0, 1, 2] as PlayerIndex[]) {
+      if (pIdx === att.seat) {
+        votes[pIdx] = 'agree';
+      } else if (this.seats[pIdx].kind === 'human' && this.isSeatConnected(pIdx)) {
+        votes[pIdx] = 'pending';
+      } else {
+        // AI 或离线玩家默认同意
+        votes[pIdx] = 'agree';
+      }
+    }
+
+    if (this.isVoteUnanimous(votes)) {
+      this.executeRoundControl(action);
+      return;
+    }
+
+    const VOTE_TIMEOUT_MS = 30_000;
+    this.pendingVote = {
+      action,
+      initiatorSeat: att.seat,
+      initiatorName: this.seats[att.seat].name,
+      expiresAt: Date.now() + VOTE_TIMEOUT_MS,
+      votes,
+    };
+
+    this.voteTimer = setTimeout(() => {
+      this.voteTimer = null;
+      if (this.pendingVote) {
+        this.executeRoundControl(this.pendingVote.action);
+      }
+    }, VOTE_TIMEOUT_MS);
 
     this.broadcastAll();
-    this.scheduleAITurnsIfNeeded();
+  }
+
+  private handleVoteRoundControl(
+    ws: WebSocket,
+    att: ClientAttachment,
+    accept: boolean
+  ): void {
+    if (!this.pendingVote) {
+      this.sendToSocket(ws, { type: 'error', message: '当前没有进行中的投票' });
+      return;
+    }
+
+    const actionLabel =
+      this.pendingVote.action === 'restart_round' ? '重新开始本局' : '放弃本局';
+
+    if (!accept) {
+      this.clearPendingVote();
+      this.notice = `${this.seats[att.seat].name} 拒绝了「${actionLabel}」，对局继续`;
+      this.broadcastAll();
+      return;
+    }
+
+    const nextVotes: Record<PlayerIndex, 'agree' | 'pending'> = {
+      ...this.pendingVote.votes,
+      [att.seat]: 'agree',
+    };
+    this.pendingVote = {
+      ...this.pendingVote,
+      votes: nextVotes,
+    };
+
+    if (this.isVoteUnanimous(nextVotes)) {
+      this.executeRoundControl(this.pendingVote.action);
+      return;
+    }
+
+    this.broadcastAll();
+  }
+
+  private executeRoundControl(action: RoundControlAction): void {
+    this.clearPendingVote();
+    if (this.aiTimer) {
+      clearTimeout(this.aiTimer);
+      this.aiTimer = null;
+    }
+
+    if (!this.engine) return;
+
+    if (action === 'restart_round') {
+      this.engine.restartCurrentRound({
+        config: this.ruleConfig,
+        practiceMode: false,
+      });
+      this.syncSeatsToEngine();
+      this.notice = '已重新开始本局（重新洗牌发牌）';
+      this.broadcastAll();
+      this.scheduleAITurnsIfNeeded();
+      return;
+    }
+
+    // abandon_round：本局作废，全员退回联机候战室并保留房间与座位
+    this.engine = null;
+    this.status = 'waiting';
+    this.notice = '已放弃本局，全员返回联机候战室';
+    this.broadcastAll();
   }
 
   private scheduleAITurnsIfNeeded(): void {

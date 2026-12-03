@@ -3,6 +3,7 @@ import type {
   ClientToServerMessage,
   RoomMode,
   RoomSnapshot,
+  RoundControlAction,
   ServerToClientMessage,
 } from './types';
 
@@ -221,6 +222,14 @@ export class OnlineRoomClient {
 
   public nextRound(): void {
     this.send({ type: 'next_round' });
+  }
+
+  public requestRoundControl(action: RoundControlAction): void {
+    this.send({ type: 'request_round_control', action });
+  }
+
+  public voteRoundControl(accept: boolean): void {
+    this.send({ type: 'vote_round_control', accept });
   }
 
   public disconnect(): void {

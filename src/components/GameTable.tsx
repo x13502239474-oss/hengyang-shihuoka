@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   calculateHuXi,
   formatCardLabel,
@@ -8,6 +8,7 @@ import {
   type PlayerIndex,
 } from '../rules/hengyang';
 import type { GameState } from '../engine';
+import type { RoundVoteState } from '../online/types';
 import { playSound } from '../utils/sound';
 import { announceAction, announceCard, getSeatVoicePitch } from '../utils/voice';
 import { ActionPanel } from './ActionPanel';
@@ -21,10 +22,15 @@ export interface GameTableProps {
   state: GameState;
   viewerSeat?: PlayerIndex;
   roomBadge?: string;
+  isOnline?: boolean;
   selectedCardId: string | null;
   onSelectCard: (cardId: string | null) => void;
   onHumanAction: (action: PlayerAction) => void;
   onNextRound: () => void;
+  onRestartRound?: () => void;
+  onAbandonRound?: () => void;
+  pendingVote?: RoundVoteState | null;
+  onVoteRoundControl?: (accept: boolean) => void;
   onBackHome: () => void;
   onOpenRules: () => void;
   canUndo: boolean;
@@ -41,10 +47,15 @@ export const GameTable: React.FC<GameTableProps> = ({
   state,
   viewerSeat = 0,
   roomBadge,
+  isOnline = false,
   selectedCardId,
   onSelectCard,
   onHumanAction,
   onNextRound,
+  onRestartRound,
+  onAbandonRound,
+  pendingVote = null,
+  onVoteRoundControl,
   onBackHome,
   onOpenRules,
   canUndo,
@@ -56,6 +67,23 @@ export const GameTable: React.FC<GameTableProps> = ({
   onToggleBgm,
   statusMessage,
 }) => {
+  const [roundMenuOpen, setRoundMenuOpen] = useState(false);
+  const [voteSecondsLeft, setVoteSecondsLeft] = useState(0);
+
+  useEffect(() => {
+    if (!pendingVote) {
+      setVoteSecondsLeft(0);
+      return;
+    }
+    const updateLeft = () => {
+      const left = Math.max(0, Math.ceil((pendingVote.expiresAt - Date.now()) / 1000));
+      setVoteSecondsLeft(left);
+    };
+    updateLeft();
+    const timer = window.setInterval(updateLeft, 500);
+    return () => window.clearInterval(timer);
+  }, [pendingVote]);
+
   const nextSeat = getNextPlayer(viewerSeat);
   const prevSeat = getNextPlayer(nextSeat);
 
@@ -149,6 +177,15 @@ export const GameTable: React.FC<GameTableProps> = ({
               onClick={onUndo}
             >
               悔棋
+            </button>
+          )}
+          {(onRestartRound || onAbandonRound) && (
+            <button
+              type="button"
+              className="pill-btn"
+              onClick={() => setRoundMenuOpen(true)}
+            >
+              本局
             </button>
           )}
           <button type="button" className="pill-btn" onClick={onOpenRules}>
@@ -282,6 +319,185 @@ export const GameTable: React.FC<GameTableProps> = ({
           onNextRound={onNextRound}
           onBackHome={onBackHome}
         />
+      )}
+
+      {/* 本局管理弹窗（重新开始本局 / 放弃本局） */}
+      {roundMenuOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="本局操作"
+          onClick={() => setRoundMenuOpen(false)}
+        >
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <h2 className="modal-title">本局操作 · 第 {state.roundNumber} 局</h2>
+            <p
+              style={{
+                margin: '0 0 14px',
+                fontSize: 12,
+                color: 'var(--text-muted)',
+                textAlign: 'center',
+                lineHeight: 1.6,
+              }}
+            >
+              {isOnline
+                ? '联机模式需在线真人投票同意（AI 自动同意，30 秒超时默认同意）。'
+                : '本局尚未结束，重开或放弃均不计入胜负战绩。'}
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {onRestartRound && (
+                <button
+                  type="button"
+                  className="primary-btn"
+                  onClick={() => {
+                    setRoundMenuOpen(false);
+                    onRestartRound();
+                  }}
+                >
+                  <div>重新开始本局</div>
+                  <div style={{ fontSize: 11, fontWeight: 400, opacity: 0.88, marginTop: 3 }}>
+                    保留第 {state.roundNumber} 局与庄家，重新洗牌发牌
+                  </div>
+                </button>
+              )}
+              {onAbandonRound && (
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={() => {
+                    setRoundMenuOpen(false);
+                    onAbandonRound();
+                  }}
+                >
+                  <div>放弃本局</div>
+                  <div style={{ fontSize: 11, fontWeight: 400, opacity: 0.8, marginTop: 3 }}>
+                    {isOnline
+                      ? '结束本局，全员退回联机候战室（保留房间与座位）'
+                      : '作废当前进度并返回首页大厅'}
+                  </div>
+                </button>
+              )}
+              <button
+                type="button"
+                className="pill-btn"
+                style={{ width: '100%', padding: '10px 14px', fontSize: 14 }}
+                onClick={() => setRoundMenuOpen(false)}
+              >
+                继续打牌
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 联机投票弹窗（30 秒倒计时） */}
+      {pendingVote && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="本局投票"
+        >
+          <div className="modal-card">
+            <h2 className="modal-title">
+              {pendingVote.action === 'restart_round'
+                ? '投票：重新开始本局'
+                : '投票：放弃本局'}
+            </h2>
+            <p
+              style={{
+                margin: '0 0 12px',
+                fontSize: 13,
+                color: 'var(--text-main)',
+                textAlign: 'center',
+                lineHeight: 1.6,
+              }}
+            >
+              <strong>{pendingVote.initiatorName}</strong> 申请
+              {pendingVote.action === 'restart_round'
+                ? '作废本局并重新洗牌发牌'
+                : '放弃本局并返回联机候战室'}
+              <br />
+              <span style={{ fontSize: 12, color: 'var(--gold-soft)' }}>
+                剩余 {voteSecondsLeft} 秒（超时自动同意）
+              </span>
+            </p>
+
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                marginBottom: 14,
+              }}
+            >
+              {([0, 1, 2] as PlayerIndex[]).map((pIdx) => {
+                const p = state.players[pIdx];
+                const agreed = pendingVote.votes[pIdx] === 'agree';
+                return (
+                  <div
+                    key={pIdx}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: 'rgba(18, 12, 8, 0.65)',
+                      border: '1px solid rgba(212, 170, 90, 0.22)',
+                      fontSize: 13,
+                    }}
+                  >
+                    <span>
+                      {p.name}
+                      {pIdx === viewerSeat ? '（你）' : ''}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 600,
+                        color: agreed ? '#7ce2a4' : 'var(--gold-soft)',
+                      }}
+                    >
+                      {agreed ? '已同意' : '待表决'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {pendingVote.votes[viewerSeat] === 'pending' && onVoteRoundControl ? (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={() => onVoteRoundControl(false)}
+                >
+                  拒绝
+                </button>
+                <button
+                  type="button"
+                  className="primary-btn"
+                  onClick={() => onVoteRoundControl(true)}
+                >
+                  同意
+                </button>
+              </div>
+            ) : (
+              <div
+                style={{
+                  textAlign: 'center',
+                  fontSize: 12,
+                  color: 'var(--text-muted)',
+                  padding: '6px 0',
+                }}
+              >
+                你已同意，正在等待其他在线好友表决…
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

@@ -127,17 +127,22 @@ export const OnlinePage: React.FC<OnlinePageProps> = ({
     const statusText =
       connStatus === 'reconnecting'
         ? '网络波动，正在自动重连…'
-        : errorMsg || undefined;
+        : errorMsg || snapshot.notice || undefined;
 
     return (
       <GameTable
         state={snapshot.gameState}
         viewerSeat={snapshot.yourSeat}
         roomBadge={`房 ${snapshot.roomCode}`}
+        isOnline={true}
         selectedCardId={selectedCardId}
         onSelectCard={setSelectedCardId}
         onHumanAction={handleOnlineAction}
         onNextRound={() => clientRef.current?.nextRound()}
+        onRestartRound={() => clientRef.current?.requestRoundControl('restart_round')}
+        onAbandonRound={() => clientRef.current?.requestRoundControl('abandon_round')}
+        pendingVote={snapshot.pendingVote}
+        onVoteRoundControl={(accept) => clientRef.current?.voteRoundControl(accept)}
         onBackHome={handleLeaveRoom}
         onOpenRules={onOpenRules}
         canUndo={false}
@@ -194,6 +199,11 @@ export const OnlinePage: React.FC<OnlinePageProps> = ({
           {copiedTip && (
             <div style={{ fontSize: 12, color: '#7ce2a4', marginTop: 8 }}>
               {copiedTip}
+            </div>
+          )}
+          {snapshot.notice && (
+            <div style={{ fontSize: 12, color: 'var(--gold-soft)', marginTop: 8 }}>
+              {snapshot.notice}
             </div>
           )}
         </div>

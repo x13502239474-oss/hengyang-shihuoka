@@ -266,6 +266,32 @@ export class HengyangGameEngine {
   }
 
   /**
+   * 重新开始当前局：保留当前局数、庄家与累计积分，作废本局并重新洗牌发牌。
+   */
+  public restartCurrentRound(overrides?: Partial<StartRoundOptions>): GameState {
+    const prevScores: [number, number, number] = [
+      this.state.players[0].score,
+      this.state.players[1].score,
+      this.state.players[2].score,
+    ];
+    this.undoStack = [];
+    this.state = this.buildNewRoundState({
+      roundNumber: this.state.roundNumber,
+      dealer: overrides?.dealer ?? this.state.dealer,
+      seed: overrides?.seed,
+      config: overrides?.config ?? this.state.config,
+      previousScores: overrides?.previousScores ?? prevScores,
+      playerNames: [
+        this.state.players[0].name,
+        this.state.players[1].name,
+        this.state.players[2].name,
+      ],
+      practiceMode: overrides?.practiceMode ?? this.state.practiceMode,
+    });
+    return this.state;
+  }
+
+  /**
    * 统一动作提交入口：所有真人与 AI 动作必须通过此方法进入状态机。
    */
   public submitAction(action: PlayerAction): { ok: boolean; error?: string } {
