@@ -1,7 +1,6 @@
 /**
- * 真实民乐背景音乐播放器（./bgm/festive.mp3）：
- * 曲目："Shenyang" by Kevin MacLeod (incompetech.com), CC-BY 4.0
- * 130 BPM 欢快真实二胡 + 琵琶 + 扬琴 + 打击乐合奏，打包进 PWA 离线缓存。
+ * 牌桌背景音乐播放器（./bgm/festive.mp3）：
+ * 欢乐棋牌背景音乐，打包进 PWA 离线缓存并循环播放。
  */
 class RealAudioBgmPlayer {
   private audio: HTMLAudioElement | null = null;

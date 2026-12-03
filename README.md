@@ -25,7 +25,3 @@ npm run build
 - Build command: `npm run build`
 - Build output directory: `dist`
 - 已内置 `public/_redirects` 与 Workbox 离线 Service Worker。
-
-## 音频致谢
-
-- 背景音乐：`"Shenyang"` by Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License (http://creativecommons.org/licenses/by/4.0/).
